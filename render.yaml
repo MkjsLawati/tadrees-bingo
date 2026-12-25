@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: tadrees-bingo
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/state
+    envVars:
+      - key: HOST_PIN
+        value: "2026"
