@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>الشاشة · بينغو التعارف</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+  body{overflow:hidden}
+  .stage{height:100vh;display:flex;flex-direction:column;padding:3vh 4vw;gap:3vh}
+  .top{display:flex;align-items:center;justify-content:space-between}
+  .top .wordmark{font-size:2.6vh}.top .wordmark small{font-size:2vh}
+  .body{flex:1;min-height:0;display:grid;gap:4vw;align-items:center}
+  .lobby{grid-template-columns:auto 1fr}
+  .qr{background:#fff;border-radius:3vh;padding:2vh;width:min(52vh,40vw);aspect-ratio:1}
+  .qr img{width:100%;height:100%;display:block}
+  .big{font-size:7vh;font-weight:800;line-height:1.2}
+  .url{direction:ltr;text-align:right;font-size:3.6vh;font-weight:800;color:var(--gold);overflow-wrap:anywhere}
+  .chips{display:flex;flex-wrap:wrap;gap:1vh;max-height:30vh;overflow:hidden}
+  .chips .pill{font-size:2.2vh;padding:.6vh 1.6vh}
+  .play{grid-template-columns:1fr 1.2fr;align-items:stretch}
+  .panel{background:var(--brown-2);border-radius:3vh;padding:3vh;display:flex;flex-direction:column;gap:1.6vh;min-height:0;overflow:hidden}
+  .panel h2{font-size:3vh;color:var(--gold)}
+  .clock{font-size:20vh;font-weight:800;line-height:1;font-variant-numeric:tabular-nums;direction:ltr}
+  .clock.warn{color:var(--red)}
+  .slot{display:flex;align-items:center;gap:1.6vh;font-size:3.4vh;font-weight:800;background:var(--brown-3);border-radius:2vh;padding:1.2vh 2vh}
+  .slot .n{flex:none;width:5vh;height:5vh;border-radius:50%;background:var(--gold);color:var(--ink);display:grid;place-items:center;font-size:2.6vh}
+  .slot.empty{opacity:.35}.slot .t{margin-inline-start:auto;font-size:2.4vh;font-weight:500;opacity:.7}
+  .slot.new{animation:pop .5s ease}
+  .row{display:grid;grid-template-columns:26vh 1fr 7vh;align-items:center;gap:1.6vh;font-size:2.4vh;font-weight:700}
+  .row span:first-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .bar{height:1.4vh}.row b{font-variant-numeric:tabular-nums;text-align:left}
+  .end{grid-template-columns:1fr 2fr;align-items:stretch}
+  .stats{display:grid;gap:1.2vh;grid-template-columns:repeat(var(--cols),1fr);align-content:start;overflow:hidden}
+  .stats .stat{padding:1.2vh 1.6vh;border-radius:1.6vh}
+  .stats .stat .q{font-size:1.7vh;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .stats .stat .a{font-size:2.2vh}.stats .stat .c{font-size:1.7vh}.stats .stat .none{font-size:1.9vh}
+  .fs{position:fixed;bottom:1.5vh;left:1.5vw;opacity:.35;font-size:13px}
+  .fs:hover{opacity:1}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="top">
+    <div class="wordmark">مخيم نشاط التدريس<small id="title">بينغو التعارف</small></div>
+    <span class="pill gold" id="count" style="font-size:2.4vh;padding:.8vh 2vh"></span>
+  </div>
+  <div class="body" id="body"></div>
+</div>
+<button class="fs pill" id="fs">ملء الشاشة</button>
+
+<script src="/app.js"></script>
+<script>
+let state = null, lastKey = '', shownWinners = 0;
+const joinUrl = location.origin.replace(/^https?:\/\//, '');
+
+const views = {
+  lobby: (s) => [
+    h('div', { class: 'qr' }, h('img', { src: '/qr.svg', alt: 'QR' })),
+    h('div', { class: 'stack' },
+      h('div', { class: 'big' }, 'امسح الرمز ', h('mark', {}, 'وانضمّ')),
+      h('div', { class: 'url' }, joinUrl),
+      h('div', { class: 'chips' }, s.players.slice(-40).map((p) => h('span', { class: 'pill' }, p.name)))),
+  ],
+  playing: (s) => {
+    const total = s.size * s.size;
+    const top = [...s.players].filter((p) => !p.rank).sort((a, b) => b.filled - a.filled).slice(0, 8);
+    const slots = Array.from({ length: s.winners }, (_, i) => s.winnersList[i]);
+    const fresh = s.winnersList.length > shownWinners; shownWinners = s.winnersList.length;
+    return [
+      h('div', { class: 'panel' },
+        h('h2', {}, s.endsAt ? 'الوقت المتبقي' : `أول ${s.winners} يكملون البطاقة يفوزون`),
+        s.endsAt ? h('div', { class: 'clock', id: 'clock' }, '--:--') : null,
+        h('h2', {}, 'الفائزون'),
+        slots.map((w, i) => h('div', { class: 'slot' + (w ? (fresh && i === s.winnersList.length - 1 ? ' new' : '') : ' empty') },
+          h('span', { class: 'n' }, i + 1), h('span', {}, w ? w.name : '—'), w && h('span', { class: 't' }, clock(w.ms))))),
+      h('div', { class: 'panel' },
+        h('h2', {}, 'الأقرب للفوز'),
+        top.map((p) => h('div', { class: 'row' }, h('span', {}, p.name),
+          h('div', { class: 'bar' }, h('i', { style: `width:${(p.filled / total) * 100}%` })), h('b', {}, `${p.filled}/${total}`)))),
+    ];
+  },
+  ended: (s) => [
+    h('div', { class: 'panel' },
+      h('div', { class: 'big' }, h('mark', {}, 'الفائزون')),
+      h('div', { style: 'font-size:2.2vh;opacity:.7' }, endReasonText(s.endReason)),
+      s.winnersList.length
+        ? s.winnersList.map((w, i) => h('div', { class: 'slot' }, h('span', { class: 'n' }, i + 1), h('span', {}, w.name), h('span', { class: 't' }, clock(w.ms))))
+        : h('div', { style: 'font-size:2.6vh' }, 'لم يُكمل أحد البطاقة'),
+      s.stats.mostNamed.length ? h('h2', { style: 'margin-top:auto' }, 'الأكثر ذكراً في المخيم') : null,
+      s.stats.mostNamed.map((a) => h('div', { class: 'row', style: 'grid-template-columns:1fr auto' }, h('span', {}, a.name), h('b', {}, `${a.count} مرة`)))),
+    h('div', { class: 'panel' },
+      h('h2', {}, 'الأكثر ذكراً في كل سؤال'),
+      h('div', { class: 'stats', style: `--cols:${s.size >= 4 ? 4 : 3}` }, statsView(s.stats))),
+  ],
+};
+
+function render() {
+  const s = state;
+  $('title').textContent = s.title;
+  $('count').textContent = `${s.players.length} مشارك`;
+  const key = [s.phase, JSON.stringify(s.players), s.winnersList.length].join('|');
+  if (key !== lastKey) {
+    lastKey = key;
+    const cls = { lobby: 'lobby', playing: 'play', ended: 'end' }[s.phase];
+    $('body').className = 'body ' + cls;
+    $('body').replaceChildren(...views[s.phase](s).flat().filter(Boolean));
+  }
+  tick();
+}
+function tick() {
+  const el = $('clock');
+  if (!el || !state) return;
+  const ms = remainingMs(state);
+  el.textContent = clock(ms); el.classList.toggle('warn', ms < 60000);
+}
+setInterval(tick, 250);
+live((s) => { if (s.phase !== 'playing') shownWinners = 0; state = s; render(); });
+$('fs').onclick = () => document.documentElement.requestFullscreen?.().catch(() => {});
+</script>
+</body>
+</html>

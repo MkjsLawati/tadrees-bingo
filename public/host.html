@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>لوحة المشرف · بينغو التعارف</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .wrap{max-width:720px}
+  .card h2{margin-bottom:10px}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  label{display:block;font-size:13px;font-weight:700;color:var(--muted);margin-bottom:4px}
+  .field.s{font-size:16px;padding:10px 12px;border-radius:11px}
+  .seg{display:flex;gap:6px}
+  .seg button{flex:1;padding:10px 6px;border-radius:11px;background:#fff;border:2px solid var(--cream-2);font-weight:800;color:var(--ink)}
+  .seg button.on{background:var(--brown);border-color:var(--brown);color:var(--gold)}
+  .qrow{display:flex;align-items:center;gap:8px}
+  .qrow b{flex:none;width:26px;text-align:center;color:var(--muted)}
+  .actions{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .plist{display:flex;flex-wrap:wrap;gap:6px}
+  .plist .pill{background:var(--cream-2);color:var(--ink)}
+  .plist .pill button{color:var(--red);font-weight:800;padding:0 2px}
+  .status{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+  .saved{font-size:13px;color:var(--ok);font-weight:700;min-height:20px}
+  a.link{color:var(--orange);font-weight:800}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="brand">
+    <div class="wordmark">مخيم نشاط التدريس<small>لوحة المشرف</small></div>
+    <a class="pill" href="/screen" target="_blank">فتح شاشة العرض ↗</a>
+  </header>
+
+  <main id="gate" class="grow stack" hidden>
+    <div class="grow"></div>
+    <div class="card stack">
+      <h2>رمز المشرف</h2>
+      <input class="field" id="pin" inputmode="numeric" autocomplete="off" placeholder="••••">
+      <div class="err" id="pinErr"></div>
+      <button class="btn" id="pinGo">دخول</button>
+    </div>
+    <div class="grow"></div>
+  </main>
+
+  <main id="panel" class="stack" hidden>
+    <section class="card stack">
+      <div class="status">
+        <h2 id="phase" style="margin:0"></h2>
+        <span class="pill gold" id="hTimer" hidden></span>
+      </div>
+      <p class="sub" id="summary"></p>
+      <div class="err" id="actErr"></div>
+      <div class="actions" id="actions"></div>
+    </section>
+
+    <section class="card stack" id="settings">
+      <h2>الإعدادات</h2>
+      <div><label>حجم البطاقة</label><div class="seg" id="size"></div></div>
+      <div><label>عدد الفائزين (تنتهي اللعبة عند اكتمالهم)</label><div class="seg" id="winners"></div></div>
+      <div class="row2">
+        <div><label for="timerMin">المؤقت بالدقائق (0 = بدون مؤقت)</label><input class="field s" id="timerMin" type="number" min="0" max="180"></div>
+        <div><label for="winnersN">عدد فائزين مخصص</label><input class="field s" id="winnersN" type="number" min="1" max="50"></div>
+      </div>
+      <div><label>تكرار الاسم نفسه في البطاقة</label><div class="seg" id="maxRepeat"></div></div>
+      <div><label>ترتيب الأسئلة</label><div class="seg" id="shuffle"></div></div>
+      <div><label for="gtitle">عنوان اللعبة</label><input class="field s" id="gtitle" maxlength="40"></div>
+    </section>
+
+    <section class="card stack">
+      <div class="status"><h2 style="margin:0">الأسئلة <span id="qCount" class="sub"></span></h2><span class="saved" id="saved"></span></div>
+      <p class="sub">اكتب «شخص…» مثل: يحفظ جزء عمّ، يلعب حارس مرمى. عند تصغير البطاقة تُستخدم الأسئلة الأولى فقط.</p>
+      <div class="stack" id="questions"></div>
+    </section>
+
+    <section class="card stack">
+      <h2>المشاركون <span id="pCount" class="sub"></span></h2>
+      <div class="plist" id="players"></div>
+    </section>
+  </main>
+</div>
+
+<script src="/app.js"></script>
+<script>
+const local = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
+                set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+let pin = local.get('tb_pin') || '', cfg = null, state = null, saveT = null;
+const host = (path, body = {}) => api('/api/host/' + path, body, pin);
+
+async function enter() {
+  try {
+    const r = await fetch('/api/host/config', { headers: { 'x-pin': pin } });
+    if (!r.ok) throw new Error('الرمز غير صحيح');
+    cfg = (await r.json()).config;
+    local.set('tb_pin', pin);
+    // The server keeps everything in memory. If it restarted empty, restore the questions saved in this browser.
+    const backup = JSON.parse(local.get('tb_config') || 'null');
+    if (backup && !cfg.questions.some(Boolean) && backup.questions.some(Boolean)) { cfg = backup; await host('config', cfg); }
+    $('gate').hidden = true; $('panel').hidden = false;
+    buildSettings(); live((s) => { state = s; renderStatus(); });
+  } catch (e) { $('gate').hidden = false; if (pin) $('pinErr').textContent = e.message; }
+}
+$('pinGo').onclick = () => { pin = $('pin').value.trim(); enter(); };
+$('pin').addEventListener('keydown', (e) => e.key === 'Enter' && $('pinGo').click());
+
+function scheduleSave() {
+  $('saved').textContent = '';
+  clearTimeout(saveT);
+  saveT = setTimeout(async () => {
+    try { await host('config', cfg); local.set('tb_config', JSON.stringify(cfg)); $('saved').textContent = 'تم الحفظ ✓'; $('actErr').textContent = ''; }
+    catch (e) { $('saved').textContent = ''; $('actErr').textContent = e.message; }
+  }, 500);
+}
+
+function seg(id, key, options) {
+  const draw = () => $(id).replaceChildren(...options.map(([val, label]) =>
+    h('button', { class: cfg[key] === val ? 'on' : '', onclick: () => { cfg[key] = val; draw(); onSetting(key); } }, label)));
+  draw(); return draw;
+}
+let drawWinners;
+function onSetting(key) {
+  if (key === 'size') buildQuestions();
+  if (key === 'winners') $('winnersN').value = cfg.winners;
+  scheduleSave();
+}
+function buildSettings() {
+  seg('size', 'size', [[3, '3 × 3'], [4, '4 × 4'], [5, '5 × 5']]);
+  drawWinners = seg('winners', 'winners', [[3, 'أول 3'], [5, 'أول 5'], [10, 'أول 10']]);
+  seg('maxRepeat', 'maxRepeat', [[1, 'مرة واحدة'], [2, 'مرتان'], [0, 'بلا حد']]);
+  seg('shuffle', 'shuffle', [[true, 'مختلف لكل لاعب'], [false, 'موحّد للجميع']]);
+  $('timerMin').value = cfg.timerMin; $('winnersN').value = cfg.winners; $('gtitle').value = cfg.title;
+  $('timerMin').oninput = (e) => { cfg.timerMin = Math.max(0, Number(e.target.value) || 0); scheduleSave(); };
+  $('winnersN').oninput = (e) => { cfg.winners = Math.max(1, Number(e.target.value) || 1); drawWinners(); scheduleSave(); };
+  $('gtitle').oninput = (e) => { cfg.title = e.target.value; scheduleSave(); };
+  buildQuestions();
+}
+function buildQuestions() {
+  const n = cfg.size * cfg.size;
+  $('questions').replaceChildren(...Array.from({ length: n }, (_, i) =>
+    h('div', { class: 'qrow' }, h('b', {}, i + 1),
+      h('input', { class: 'field s', id: 'q' + i, maxlength: 90, placeholder: 'شخص…', value: cfg.questions[i] || '',
+        oninput: (e) => { cfg.questions[i] = e.target.value; countQ(); scheduleSave(); } }))));
+  countQ();
+}
+function countQ() {
+  const n = cfg.size * cfg.size, done = cfg.questions.slice(0, n).filter((q) => q.trim()).length;
+  $('qCount').textContent = `${done} / ${n}`;
+}
+
+async function act(path, body, ask) {
+  if (ask && !confirm(ask)) return;
+  clearTimeout(saveT);
+  try { if (path === 'start') await host('config', cfg); await host(path, body); $('actErr').textContent = ''; }
+  catch (e) { $('actErr').textContent = e.message; }
+}
+let lastStatus = '';
+function renderStatus() {
+  const s = state, total = s.size * s.size;
+  const key = [s.phase, JSON.stringify(s.players), s.winnersList.length].join('|');
+  if (key === lastStatus) return; lastStatus = key;
+  $('phase').textContent = { lobby: 'في الانتظار', playing: 'اللعبة جارية', ended: 'انتهت اللعبة' }[s.phase];
+  $('summary').textContent = s.phase === 'lobby' ? `${s.players.length} مشارك انضمّوا. ابدأ عندما يجهز الجميع.`
+    : s.phase === 'playing' ? `أكمل ${s.winnersList.length} من ${s.winners} · ${s.players.length} مشارك`
+    : `${endReasonText(s.endReason)} · الفائزون: ${s.winnersList.map((w) => w.name).join('، ') || 'لا أحد'}`;
+  const b = (label, cls, fn) => h('button', { class: 'btn ' + cls, onclick: fn }, label);
+  $('actions').replaceChildren(...({
+    lobby: [b('ابدأ اللعبة', '', () => act('start')), b('إزالة كل المشاركين', 'dark', () => act('reset', {}, 'إزالة كل المشاركين؟'))],
+    playing: [b('إنهاء اللعبة الآن', '', () => act('end', {}, 'إنهاء اللعبة وعرض النتائج؟'))],
+    ended: [b('جولة جديدة بنفس المشاركين', '', () => act('reset', { keepPlayers: true })), b('جولة جديدة من الصفر', 'dark', () => act('reset', {}, 'إزالة كل المشاركين وبدء جولة جديدة؟'))],
+  })[s.phase]);
+  $('settings').style.opacity = s.phase === 'playing' ? .5 : 1;
+  $('settings').style.pointerEvents = s.phase === 'playing' ? 'none' : '';
+  $('pCount').textContent = s.players.length;
+  $('players').replaceChildren(...s.players.map((p) => h('span', { class: 'pill' },
+    `${p.name}${s.phase === 'lobby' ? '' : ` · ${p.filled}/${total}`}`,
+    h('button', { title: 'إزالة', onclick: () => act('kick', { id: p.id }, `إزالة ${p.name}؟`) }, '×'))));
+}
+setInterval(() => {
+  const ms = state && state.phase === 'playing' ? remainingMs(state) : null;
+  $('hTimer').hidden = ms == null; if (ms != null) $('hTimer').textContent = clock(ms);
+}, 500);
+
+enter();
+</script>
+</body>
+</html>

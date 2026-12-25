@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#2b1a12">
+<title>بينغو التعارف · مخيم نشاط التدريس</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header class="brand">
+    <div class="wordmark">مخيم نشاط التدريس<small id="title">بينغو التعارف</small></div>
+    <span class="pill" id="timer" hidden></span>
+  </header>
+  <main id="view" class="grow stack"></main>
+</div>
+<div id="sheet"></div>
+
+<script src="/app.js"></script>
+<script>
+const store = { get: () => { try { return localStorage.getItem('tb_token'); } catch { return null; } },
+                set: (t) => { try { t ? localStorage.setItem('tb_token', t) : localStorage.removeItem('tb_token'); } catch {} } };
+let token = store.get(), me = null, state = null, lastKey = '';
+
+async function loadMe() {
+  if (!token) { me = null; return; }
+  try { me = await api('/api/me?token=' + token); }
+  catch (e) { if (e.status === 404) { token = null; me = null; store.set(null); } }
+}
+
+// Re-render only when something the player sees has changed, so an open keyboard is never disturbed.
+function render() {
+  if (!state) return;
+  $('title').textContent = state.title;
+  const view = !me ? (state.phase === 'ended' ? 'ended' : 'join')
+    : state.phase === 'lobby' ? 'lobby' : state.phase === 'ended' ? 'ended' : me.rank ? 'finished' : 'play';
+  const key = [view, state.phase, state.players.length, state.winnersList.length, JSON.stringify(me)].join('|');
+  if (key === lastKey) return;
+  lastKey = key;
+  $('view').replaceChildren(...views[view]().filter(Boolean));
+}
+
+const views = {
+  join() {
+    const input = h('input', { class: 'field', id: 'name', placeholder: 'اسمك الكامل', maxlength: 30, autocomplete: 'name', enterkeyhint: 'go' });
+    const err = h('div', { class: 'err' });
+    const go = async () => {
+      try { const r = await api('/api/join', { name: input.value }); token = r.token; me = r.me; store.set(token); render(); }
+      catch (e) { err.textContent = e.message; }
+    };
+    input.addEventListener('keydown', (e) => e.key === 'Enter' && go());
+    return [h('div', { class: 'grow' }),
+      h('h1', {}, 'تعرّف على ', h('mark', {}, 'رفاقك'), ' في المخيم'),
+      h('p', { class: 'sub' }, 'ابحث عن شخص ينطبق عليه كل مربع واكتب اسمه.'),
+      h('div', { class: 'card stack' }, input, err, h('button', { class: 'btn', onclick: go }, 'انضمّ للعبة')),
+      h('div', { class: 'grow' })];
+  },
+  lobby() {
+    return [h('div', { class: 'grow' }),
+      h('div', { class: 'center stack rise' },
+        h('h1', {}, 'أهلاً ', h('mark', {}, me.name)),
+        h('p', { class: 'sub' }, h('span', { class: 'dots' }, 'ننتظر بدء اللعبة')),
+        h('span', { class: 'pill gold' }, `${state.players.length} مشارك`)),
+      h('div', { class: 'grow' })];
+  },
+  play() {
+    const n = state.size, total = n * n, done = Object.keys(me.answers).length;
+    return [
+      h('div', { style: 'display:flex;justify-content:space-between;align-items:center' },
+        h('span', { class: 'sub' }, 'اضغط المربع واكتب اسم الشخص'), h('span', { class: 'pill gold' }, `${done} / ${total}`)),
+      h('div', { class: 'bar' }, h('i', { style: `width:${(done / total) * 100}%` })),
+      h('div', { class: 'grid', style: `--n:${n}` }, me.order.map((q) => {
+        const who = me.answers[q];
+        return h('button', { class: 'cell' + (who ? ' done' : ''), onclick: () => openSheet(q) },
+          h('span', { class: 'q' }, state.questions[q]), who && h('span', { class: 'who' }, who));
+      })),
+      state.winnersList.length ? h('p', { class: 'sub center' }, `أكمل ${state.winnersList.length} من ${state.winners} حتى الآن`) : null,
+    ];
+  },
+  finished() {
+    return [h('div', { class: 'grow' }),
+      h('div', { class: 'center stack rise' },
+        h('span', { class: 'pill gold', style: 'font-size:22px;padding:8px 22px' }, `المركز ${me.rank}`),
+        h('h1', {}, 'أكملت ', h('mark', {}, 'بطاقتك'), '!'),
+        h('p', { class: 'sub' }, h('span', { class: 'dots' }, 'ننتظر بقية الفائزين'))),
+      h('div', { class: 'grow' })];
+  },
+  ended() {
+    return [
+      h('div', { class: 'stack rise' },
+        h('h1', {}, h('mark', {}, 'الفائزون')),
+        h('p', { class: 'sub' }, endReasonText(state.endReason)),
+        me && me.rank ? h('span', { class: 'pill gold' }, `أنت في المركز ${me.rank}`) : null,
+        winnersView(state.winnersList)),
+      h('h2', { style: 'margin-top:26px' }, 'الأكثر ذكراً في كل سؤال'),
+      ...statsView(state.stats),
+    ];
+  },
+};
+
+function openSheet(q) {
+  const close = () => $('sheet').replaceChildren();
+  const input = h('input', { class: 'field', placeholder: 'اسم الشخص', maxlength: 30, value: me.answers[q] || '', enterkeyhint: 'done', autocomplete: 'off' });
+  const err = h('div', { class: 'err' });
+  const send = async (name) => {
+    try { me = await api('/api/fill', { token, q, name }); close(); render(); }
+    catch (e) { err.textContent = e.message; }
+  };
+  input.addEventListener('keydown', (e) => e.key === 'Enter' && send(input.value));
+  $('sheet').replaceChildren(h('div', { class: 'sheet-bg', onclick: (e) => e.target.classList.contains('sheet-bg') && close() },
+    h('div', { class: 'sheet stack' },
+      h('div', {}, h('div', { class: 'label' }, 'ابحث عن شخص…'), h('div', { class: 'question' }, state.questions[q])),
+      input, err,
+      h('button', { class: 'btn', onclick: () => send(input.value) }, 'حفظ'),
+      me.answers[q] ? h('button', { class: 'btn ghost', onclick: () => send('') }, 'مسح الاسم') : h('button', { class: 'btn ghost', onclick: close }, 'إلغاء'))));
+  input.focus();
+}
+
+function tick() {
+  const el = $('timer'), ms = state && state.phase === 'playing' ? remainingMs(state) : null;
+  el.hidden = ms == null;
+  if (ms != null) { el.textContent = clock(ms); el.classList.toggle('warn', ms < 60000); }
+}
+setInterval(tick, 500);
+
+let phase = null;
+live(async (s) => {
+  const changed = s.phase !== phase; phase = s.phase; state = s;
+  // The card (question order) is dealt at start, and a host reset drops players — refetch on every phase change.
+  if (changed || (me && s.phase === 'playing' && !me.order.length) || (me && !s.players.some((p) => p.id === me.id))) await loadMe();
+  if (s.phase !== 'playing') $('sheet').replaceChildren();
+  render(); tick();
+});
+</script>
+</body>
+</html>
